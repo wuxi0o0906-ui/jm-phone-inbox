@@ -1,0 +1,20 @@
+{
+  "name": "jm-phone-inbox",
+  "version": "1.0.0",
+  "description": "",
+  "main": "worker.mjs",
+  "scripts": {
+    "test": "node test.cjs",
+    "deploy": "wrangler deploy"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

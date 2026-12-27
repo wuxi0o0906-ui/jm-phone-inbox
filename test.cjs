@@ -1,0 +1,83 @@
+const assert=require('node:assert/strict'),r=require('./rhythm.cjs');
+const now=Date.parse('2026-12-21T14:00:00Z');
+const input={delay:60*60000,life:{zone:'Asia/Shanghai',quiet:['22:30','07:00'],limit:2},payload:{model:'demo'}};
+const msg=JSON.stringify({replies:['我快下班了'],lifePlan:{minutes:75,scene:'买面包'}});
+const p=r.next(input,msg,now,()=>0);
+assert.equal(new Date(p.time).toISOString(),'2026-12-21T23:00:00.000Z');
+assert.equal(r.quiet(input.life,p.time),0);
+assert(!r.next(input,'{"lifePlan":null}',now));
+assert.equal(r.next(p.job,msg,p.time).job.round,2);
+assert(!r.next({...p.job,round:2},msg,p.time));
+assert(r.payload(p.job,p.time).messages[1].content.includes('买面包'));
+assert(!r.followText('{"replies":["[FOOD_GIFT:a:1:b]"]}'));
+// A new client can continue throughout the day without extending the deadline.
+const start=Date.parse('2026-12-21T00:00:00Z');
+const plan=JSON.stringify({replies:['买到面包啦'],lifePlan:{minutes:1,scene:'去散步'}});
+let job={...input,life:{continuous:true,zone:'UTC'},until:start+7*86400000};
+for(let i=1;i<=48;i++){
+ const step=r.next(job,plan,start+(i-1)*3600000);
+ assert.equal(step.job.round,i);
+ assert.equal(step.time,start+i*3600000);
+ assert.equal(step.job.until,job.until);
+ assert(step.job.thread.length<=8);
+ job=step.job;
+}
+assert(!r.next(job,'{"lifePlan":null}',start));
+assert(!r.next(job,'{"replies":["结束"]}',start));
+assert(!r.next(job,plan,job.until-1));
+assert(!r.next({...job,delay:0},plan,start));
+assert(!r.next({...input,round:3,life:{limit:3}},plan,now));
+console.log('rhythm passed: legacy limits, continuous scheduling, quiet hours, expiry and stop');
+const idle='{"replies":[],"lifePlan":null}';
+const hour=3600000;
+const fresh={delay:hour,life:{zone:'UTC',continuous:true,recheck:true},payload:{model:'demo'}};
+let step=r.next(fresh,'{"replies":["ok"],"lifePlan":null}',start);
+assert.equal(step.time,start+2*hour);
+for(const wait of [2,4,8,8]){
+ const previous=step;
+ step=r.next(previous.job,idle,previous.time);
+ assert.equal(step.time-previous.time,wait*hour);
+ assert.deepEqual(step.job.thread,['ok']);
+ assert.equal(step.job.until,start+7*86400000);
+}
+assert.equal(r.next(step.job,plan,step.time).job.skips,0);
+assert.equal(r.next({...fresh,delay:6*hour},idle,start).time,start+6*hour);
+assert.equal(r.next({...fresh,life:{...fresh.life,quiet:['01:00','08:00']}},idle,start,()=>0).time,start+8*hour);
+assert(!r.next(step.job,idle,step.job.until-hour));
+assert(!r.next(fresh,'{"stopContact":true,"lifePlan":null}',start));
+assert(!r.next(fresh,'invalid',start));
+console.log('silent check intervals and stop rules passed');
+
+const inspect=require('./routine.cjs').inspect;
+const schedule='早上八点起床，九点上班，中午十二点午休，下午六点下班，晚上十一点睡觉，周末双休';
+assert.equal(inspect(schedule,'23:00',1).sleep,540);
+assert.equal(inspect(schedule,'07:59',2).sleep,1);
+assert.equal(inspect(schedule,'08:00',2).sleep,0);
+assert.equal(inspect(schedule,'09:00',1).work,true);
+assert.equal(inspect(schedule,'12:20',1).work,false);
+assert.equal(inspect(schedule,'13:01',1).work,true);
+assert.equal(inspect(schedule,'18:00',1).work,false);
+assert.equal(inspect(schedule,'09:00',6).work,false);
+assert.equal(inspect('工作日 09:30–18:30 上班','10:00',1).work,true);
+assert.equal(inspect('工作日 23:00–07:30 睡觉','05:00',6).sleep,150);
+assert.equal(inspect('工作日 23:00–07:30 睡觉','05:00',1).sleep,0);
+assert.equal(inspect('作息不固定，晚上偶尔会出去玩','01:00',5).sleep,0);
+assert.equal(inspect('晚上七点零五分-十一点工作','22:00',1).work,true);
+assert.equal(inspect('夜里1点睡觉，早上8点起床','02:00',1).sleep,360);
+assert.equal(inspect('夜里1点睡觉，早上8点起床','14:00',1).sleep,0);
+assert.equal(r.quiet({routine:schedule,zone:'UTC',quiet:['22:00','09:00']},Date.parse('2026-12-21T23:00Z')),600);
+console.log('routine and manual quiet hours passed');
+
+const three=JSON.stringify({replies:['你好@@@TRANS@@@Hello','忙吗？\n在楼下等你','fourth']});
+const b={id:'batch',chat:'2',title:'小明',replyMax:3};
+assert.deepEqual(r.notices(b,three,false,false).previews,['你好','忙吗？','在楼下等你']);
+assert.deepEqual(r.notices(b,three,true,false).previews,['你好','忙吗？','在楼下等你']);
+const hidden=r.notices({...b,title:''},three,false,false);
+assert.equal(hidden.count,3);assert(!JSON.stringify(hidden).includes('你好'));
+const long=r.notices({...b,replyMax:100},JSON.stringify({replies:Array(100).fill('今天'.repeat(100))}),false,false);
+assert.equal(long.count,100);assert(Buffer.byteLength(JSON.stringify(long))<=3400);
+assert.equal(r.notices(b,JSON.stringify({replies:['内容'],poll:{options:['A','B']},files:[{name:'x',content:'1'}]}),false,false).count,3);
+assert.equal(r.notices(b,'{"replies":[]}',true,false).count,0);
+assert.equal(r.notices(b,'',false,true).count,1);
+assert.deepEqual(r.notices(b,JSON.stringify({replies:['一起听吧[LISTEN_TOGETHER:晴天]']}),false,false).previews,['一起听吧']);
+console.log('PASS multi-message previews, translations, limits, silent decisions, cards and hidden previews');

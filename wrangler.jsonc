@@ -1,0 +1,9 @@
+{
+ "name":"jm-phone-inbox",
+ "main":"worker.mjs",
+ "compatibility_date":"2026-04-01",
+ "workers_dev":true,
+ "durable_objects":{"bindings":[{"name":"BOX","class_name":"PhoneBox"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["PhoneBox"]}],
+ "observability":{"enabled":false}
+}
